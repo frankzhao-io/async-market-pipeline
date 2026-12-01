@@ -38,3 +38,65 @@ def test_api_burst_dlq_replay_and_metrics():
     rst = client.post("/api/reset")
     assert rst.status_code == 200
     assert client.get("/metrics").json()["persisted"]["signals"] == 0
+
+
+def test_api_symbol_filter_empty_dlq_and_validation_errors():
+    app = create_app(db_path=":memory:")
+    client = TestClient(app)
+
+    # Empty DLQ replay returns 0s
+    empty_rep = client.post("/api/dlq/replay", json={"fix_poison": True})
+    assert empty_rep.status_code == 200
+    assert empty_rep.json() == {"replayed": 0, "succeeded": 0, "dlq": 0}
+
+    # Direct /api/ingest batch with mixed symbols
+    ingest = client.post(
+        "/api/ingest",
+        json={
+            "events": [
+                {
+                    "event_id": "ev-1",
+                    "event_type": "tick",
+                    "symbol": "NVDA",
+                    "timestamp": "2026-12-01T10:00:00Z",
+                    "price": 135.5,
+                },
+                {
+                    "event_id": "ev-2",
+                    "event_type": "news",
+                    "symbol": "AAPL",
+                    "timestamp": "2026-12-01T10:00:01Z",
+                    "headline": "AAPL posts record services growth",
+                },
+            ]
+        },
+    )
+    assert ingest.status_code == 200
+    assert ingest.json()["succeeded"] == 2
+
+    # Symbol filter on GET /api/signals
+    nvda_only = client.get("/api/signals?symbol=nvda&limit=20")
+    assert nvda_only.status_code == 200
+    sigs = nvda_only.json()["signals"]
+    assert len(sigs) == 1
+    assert sigs[0]["symbol"] == "NVDA"
+
+    # 422 validation errors
+    assert client.post("/api/ingest", json={"events": []}).status_code == 422
+    assert (
+        client.post(
+            "/api/ingest",
+            json={
+                "events": [
+                    {
+                        "event_id": "bad-type",
+                        "event_type": "invalid_type",
+                        "symbol": "NVDA",
+                        "timestamp": "2026-12-01T10:00:00Z",
+                    }
+                ]
+            },
+        ).status_code
+        == 422
+    )
+    assert client.post("/api/simulate-burst", json={"n_events": 5, "poison_rate": 0.9}).status_code == 422

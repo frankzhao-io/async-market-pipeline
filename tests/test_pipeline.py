@@ -66,3 +66,52 @@ def test_token_bucket_rate_limiter_enforces_pacing():
 
     elapsed = asyncio.run(run_limit())
     assert elapsed >= 0.02
+
+
+def test_transient_tracker_cleaned_up_and_empty_dlq_replay():
+    store = PipelineStore(db_path=":memory:")
+    pipeline = AsyncIngestionPipeline(store=store, num_workers=2, batch_size=5, max_retries=1, retry_base_delay_s=0.001)
+
+    # Empty DLQ replay returns zeros
+    assert asyncio.run(pipeline.replay_dlq()) == {"replayed": 0, "succeeded": 0, "dlq": 0}
+
+    events = [
+        IngestEvent(
+            event_id="retry-succeed",
+            event_type="tick",
+            symbol="NVDA",
+            timestamp="2026-12-01T10:00:00Z",
+            price=125.0,
+            simulate_transient_failures=1,
+        ),
+        IngestEvent(
+            event_id="retry-exhaust",
+            event_type="tick",
+            symbol="AAPL",
+            timestamp="2026-12-01T10:00:00Z",
+            price=180.0,
+            simulate_transient_failures=3,
+        ),
+    ]
+    res = asyncio.run(pipeline.process_events(events))
+    assert res["succeeded"] == 1
+    assert res["dlq"] == 1
+    assert len(pipeline._transient_tracker) == 0
+    store.close()
+
+
+def test_batch_boundary_remainder_flush_and_symbol_filter():
+    store = PipelineStore(db_path=":memory:")
+    pipeline = AsyncIngestionPipeline(store=store, num_workers=2, batch_size=10)
+
+    # 11 events = 1 full batch of 10 + 1 remainder flushed at end
+    events = build_synthetic_burst(n_events=11, poison_rate=0.0, seed=11)
+    res = asyncio.run(pipeline.process_events(events))
+    assert res["succeeded"] == 11
+    assert store.counts()["signals"] == 11
+    assert pipeline.stats.batches_flushed >= 2
+
+    nvda_signals = store.list_signals(limit=50, symbol="nvda")
+    assert len(nvda_signals) > 0
+    assert all(s.symbol == "NVDA" for s in nvda_signals)
+    store.close()

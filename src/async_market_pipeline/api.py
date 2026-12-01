@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
@@ -48,7 +48,11 @@ def create_app(db_path: str = ":memory:") -> FastAPI:
 
     @app.get("/metrics")
     def metrics() -> dict:
-        return pipeline.stats.snapshot(store=store, queue_depth=0, workers=pipeline.num_workers)
+        return pipeline.stats.snapshot(
+            store=store,
+            queue_depth=pipeline.current_queue_depth,
+            workers=pipeline.num_workers,
+        )
 
     @app.post("/api/ingest")
     async def ingest_batch(req: IngestBatchRequest) -> dict:
@@ -64,11 +68,14 @@ def create_app(db_path: str = ":memory:") -> FastAPI:
         )
 
     @app.get("/api/signals")
-    def get_signals(limit: int = 20) -> dict:
-        return {"signals": [s.model_dump() for s in store.list_signals(limit=limit)]}
+    def get_signals(
+        limit: int = Query(default=20, ge=1, le=500),
+        symbol: Optional[str] = Query(default=None),
+    ) -> dict:
+        return {"signals": [s.model_dump() for s in store.list_signals(limit=limit, symbol=symbol)]}
 
     @app.get("/api/dlq")
-    def get_dlq(limit: int = 30) -> dict:
+    def get_dlq(limit: int = Query(default=30, ge=1, le=500)) -> dict:
         return {"dead_letters": [d.model_dump() for d in store.list_dead_letters(limit=limit)]}
 
     @app.post("/api/dlq/replay")
@@ -78,14 +85,7 @@ def create_app(db_path: str = ":memory:") -> FastAPI:
     @app.post("/api/reset")
     def reset_pipeline() -> dict:
         store.clear_all()
-        pipeline.stats.ingested_total = 0
-        pipeline.stats.succeeded_total = 0
-        pipeline.stats.retried_total = 0
-        pipeline.stats.dlq_total = 0
-        pipeline.stats.batches_flushed = 0
-        pipeline.stats.last_throughput_eps = 0.0
-        pipeline.stats.latencies_ms.clear()
-        pipeline.stats.burst_history.clear()
+        pipeline.reset_state()
         return {"status": "reset"}
 
     return app

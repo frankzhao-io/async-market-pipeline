@@ -109,6 +109,17 @@ class AsyncIngestionPipeline:
         self.limiter = TokenBucketLimiter(rate_limit_per_sec)
         self.stats = PipelineStats()
         self._transient_tracker: Dict[str, int] = {}
+        self._active_queue: Optional[asyncio.Queue] = None
+
+    @property
+    def current_queue_depth(self) -> int:
+        """Return current in-flight queue depth if a burst is running."""
+        return self._active_queue.qsize() if self._active_queue is not None else 0
+
+    def reset_state(self) -> None:
+        """Reset runtime telemetry and transient retry tracking."""
+        self.stats = PipelineStats()
+        self._transient_tracker.clear()
 
     def _transform(self, ev: IngestEvent, enqueued_at: float) -> ProcessedSignal:
         # Validate domain invariants (poison events fail deterministically)
@@ -128,6 +139,7 @@ class AsyncIngestionPipeline:
         if seen < ev.simulate_transient_failures:
             self._transient_tracker[ev.event_id] = seen + 1
             raise RuntimeError(f"Simulated transient upstream error ({seen + 1}/{ev.simulate_transient_failures})")
+        self._transient_tracker.pop(ev.event_id, None)
 
         lat_ms = (time.perf_counter() - enqueued_at) * 1000.0
         return ProcessedSignal(
@@ -152,6 +164,7 @@ class AsyncIngestionPipeline:
             self.limiter = TokenBucketLimiter(rate_limit_per_sec)
 
         queue: asyncio.Queue = asyncio.Queue(maxsize=max(64, self.batch_size * 4))
+        self._active_queue = queue
         batch_lock = asyncio.Lock()
         pending_batch: List[ProcessedSignal] = []
 
@@ -198,6 +211,7 @@ class AsyncIngestionPipeline:
                             burst_retries += 1
                             await asyncio.sleep(self.retry_base_delay_s * (2 ** (attempts - 1)))
                             continue
+                        self._transient_tracker.pop(ev.event_id, None)
                         self.store.insert_dead_letter(ev.event_id, ev.model_dump(), str(exc), attempts)
                         self.stats.dlq_total += 1
                         burst_dlq += 1
@@ -206,16 +220,19 @@ class AsyncIngestionPipeline:
 
         worker_tasks = [asyncio.create_task(worker()) for _ in range(workers_n)]
 
-        for ev in events:
-            self.stats.ingested_total += 1
-            await queue.put((ev, time.perf_counter()))
+        try:
+            for ev in events:
+                self.stats.ingested_total += 1
+                await queue.put((ev, time.perf_counter()))
 
-        for _ in range(workers_n):
-            await queue.put(None)
+            for _ in range(workers_n):
+                await queue.put(None)
 
-        await queue.join()
-        await asyncio.gather(*worker_tasks)
-        await flush_pending(force=True)
+            await queue.join()
+            await asyncio.gather(*worker_tasks)
+            await flush_pending(force=True)
+        finally:
+            self._active_queue = None
 
         elapsed_s = max(1e-6, time.perf_counter() - t0)
         eps = len(events) / elapsed_s

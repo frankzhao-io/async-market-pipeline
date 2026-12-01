@@ -39,24 +39,29 @@
     .kpi .val { font-size: 17px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
     .grid { display: grid; grid-template-columns: 1fr 350px; gap: 16px; align-items: start; }
     @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; min-width: 0; }
     .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
     .card h2 { margin: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-    canvas { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--elevated); }
+    canvas { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--elevated); cursor: crosshair; }
     label { display: block; font-size: 12px; font-weight: 600; margin-top: 9px; }
     input, select { width: 100%; margin-top: 4px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; background: var(--elevated); color: var(--text); }
+    .filter-input { width: 150px; margin-top: 0; padding: 4px 8px; font-size: 11.5px; }
     .btn-primary { width: 100%; background: var(--primary); color: #fff; border: none; border-radius: 7px; padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer; margin-top: 10px; }
+    .btn-primary:disabled, .btn-outline:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-outline { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .table-wrap { overflow-x: auto; }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { color: var(--muted); font-size: 11px; }
+    th { color: var(--muted); font-size: 11px; white-space: nowrap; }
     .mono { font-family: ui-monospace, monospace; font-size: 11.5px; }
     .ok { color: var(--ok); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
     .badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(37, 99, 235, 0.12); color: var(--primary); }
     .tip-badge { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--border); font-size: 10px; font-weight: 700; color: var(--muted); background: var(--elevated); cursor: help; position: relative; }
-    .tip-badge:hover::after { content: attr(data-tip); position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); width: 220px; white-space: normal; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 11px; font-weight: 400; line-height: 1.4; box-shadow: 0 8px 20px rgba(0,0,0,0.16); z-index: 999; }
+    .tip-badge:hover, .tip-badge:focus { color: var(--primary); border-color: var(--primary); outline: none; }
+    .tip-badge[data-tip]:hover::after, .tip-badge[data-tip]:focus::after { content: attr(data-tip); position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 220px; white-space: normal; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 11px; font-weight: 400; line-height: 1.4; box-shadow: 0 8px 20px rgba(0,0,0,0.16); z-index: 999; pointer-events: none; }
+    .tip-badge.tip-left[data-tip]:hover::after, .tip-badge.tip-left[data-tip]:focus::after { left: 0; transform: none; }
+    .tip-badge.tip-right[data-tip]:hover::after, .tip-badge.tip-right[data-tip]:focus::after { left: auto; right: 0; transform: none; }
     .interactive-flow { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 8px 2px 12px; }
     .flow-node { flex: 1; min-width: 140px; border: 1.5px solid var(--border); background: var(--elevated); border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; color: var(--text); }
     .flow-node.active { border-color: var(--primary); background: rgba(37, 99, 235, 0.1); }
@@ -87,12 +92,12 @@
 
     <div id="monPage">
       <div class="kpi-row">
-        <div class="kpi"><div class="lbl"><span id="lblEps">Throughput</span><span class="tip-badge" data-tip-key="tipEps" data-tip="Events processed per second in latest burst.">?</span></div><div class="val" id="kEps">—</div></div>
-        <div class="kpi"><div class="lbl"><span id="lblSig">Persisted Signals</span><span class="tip-badge" data-tip-key="tipSig" data-tip="Valid events flushed in batches to SQLite WAL.">?</span></div><div class="val" id="kSig">0</div></div>
-        <div class="kpi"><div class="lbl"><span id="lblDlq">DLQ Count</span><span class="tip-badge" data-tip-key="tipDlq" data-tip="Poison/failed events isolated in Dead-Letter Queue.">?</span></div><div class="val" id="kDlq">0</div></div>
-        <div class="kpi"><div class="lbl"><span id="lblLat">P50 / P95 (ms)</span><span class="tip-badge" data-tip-key="tipLat" data-tip="Queue-to-batch processing latency percentiles.">?</span></div><div class="val" id="kLat">—</div></div>
-        <div class="kpi"><div class="lbl"><span id="lblRet">Retries</span><span class="tip-badge" data-tip-key="tipRet" data-tip="Transient upstream errors recovered via exponential backoff.">?</span></div><div class="val" id="kRet">0</div></div>
-        <div class="kpi"><div class="lbl"><span id="lblBat">Batches Flushed</span><span class="tip-badge" data-tip-key="tipBat" data-tip="Atomic SQLite WAL batch writes executed.">?</span></div><div class="val" id="kBat">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblEps">Throughput</span><span class="tip-badge tip-left" data-tip-key="tipEps" tabindex="0" data-tip="Events processed per second in latest burst.">?</span></div><div class="val" id="kEps">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblSig">Persisted Signals</span><span class="tip-badge" data-tip-key="tipSig" tabindex="0" data-tip="Valid events flushed in batches to SQLite WAL.">?</span></div><div class="val" id="kSig">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblDlq">DLQ Count</span><span class="tip-badge" data-tip-key="tipDlq" tabindex="0" data-tip="Poison/failed events isolated in Dead-Letter Queue.">?</span></div><div class="val" id="kDlq">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblLat">P50 / P95 (ms)</span><span class="tip-badge" data-tip-key="tipLat" tabindex="0" data-tip="Queue-to-batch processing latency percentiles.">?</span></div><div class="val" id="kLat">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblRet">Retries</span><span class="tip-badge" data-tip-key="tipRet" tabindex="0" data-tip="Transient upstream errors recovered via exponential backoff.">?</span></div><div class="val" id="kRet">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblBat">Batches Flushed</span><span class="tip-badge tip-right" data-tip-key="tipBat" tabindex="0" data-tip="Atomic SQLite WAL batch writes executed.">?</span></div><div class="val" id="kBat">0</div></div>
       </div>
 
       <div class="grid">
@@ -108,21 +113,42 @@
           <div class="card">
             <div class="card-head">
               <h2 id="dlqTitle">Dead-Letter Queue (DLQ) Inspector</h2>
-              <button id="replayBtn" class="btn-outline">Fix &amp; Replay All DLQ</button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="dlqStatus" class="mono"></span>
+                <button id="replayBtn" class="btn-outline">Fix &amp; Replay All DLQ</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Event ID</th><th>Error</th><th>Attempts</th><th>Time</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th id="thEventId">Event ID</th>
+                    <th id="thError">Error</th>
+                    <th id="thAttempts">Attempts</th>
+                    <th id="thTime">Time</th>
+                  </tr>
+                </thead>
                 <tbody id="dlqBody"></tbody>
               </table>
             </div>
           </div>
 
           <div class="card">
-            <div class="card-head"><h2 id="sigTitle">Latest Persisted Signals (SQLite WAL)</h2></div>
+            <div class="card-head">
+              <h2 id="sigTitle">Latest Persisted Signals (SQLite WAL)</h2>
+              <input id="sigFilterInput" class="filter-input mono" type="text" placeholder="Filter symbol..." />
+            </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Symbol</th><th>Type</th><th>Score</th><th>Latency</th><th>Summary</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th id="thSymbol">Symbol</th>
+                    <th id="thType">Type</th>
+                    <th id="thScore">Score</th>
+                    <th id="thLatency">Latency</th>
+                    <th id="thSummary">Summary</th>
+                  </tr>
+                </thead>
                 <tbody id="sigBody"></tbody>
               </table>
             </div>
@@ -132,41 +158,33 @@
         <div>
           <div class="card">
             <h2 id="burstCtrlTitle">Burst Stress Simulator</h2>
-            <label id="lblEvents">Events Count
-              <input id="nEventsInput" type="number" min="10" max="5000" value="300" />
-            </label>
-            <label id="lblWorkers">Asyncio Workers
-              <input id="workersInput" type="number" min="1" max="16" value="4" />
-            </label>
-            <label id="lblPoison">Poison Event Rate (0.0 – 0.5)
-              <input id="poisonInput" type="number" min="0" max="0.5" step="0.02" value="0.05" />
-            </label>
-            <label id="lblRate">Rate Limit (events/sec)
-              <input id="rateInput" type="number" min="50" max="50000" step="100" value="5000" />
-            </label>
+            <label for="nEventsInput" id="lblEvents">Events Count</label>
+            <input id="nEventsInput" type="number" min="10" max="5000" value="300" />
+            <label for="workersInput" id="lblWorkers">Asyncio Workers</label>
+            <input id="workersInput" type="number" min="1" max="16" value="4" />
+            <label for="poisonInput" id="lblPoison">Poison Event Rate (0.0 – 0.5)</label>
+            <input id="poisonInput" type="number" min="0" max="0.5" step="0.02" value="0.05" />
+            <label for="rateInput" id="lblRate">Rate Limit (events/sec)</label>
+            <input id="rateInput" type="number" min="50" max="50000" step="100" value="5000" />
             <button id="burstBtn" class="btn-primary">Run Concurrent Burst</button>
             <button id="resetBtn" class="btn-outline" style="width:100%;margin-top:8px;">Reset Store</button>
           </div>
 
           <div class="card">
             <h2 id="singleTitle">Inject Single Event (Test Retry / DLQ)</h2>
-            <label>Type
-              <select id="evTypeSel">
-                <option value="news">news</option>
-                <option value="tick">tick</option>
-              </select>
-            </label>
-            <label>Symbol
-              <input id="evSymInput" type="text" value="NVDA" />
-            </label>
-            <label>Headline / Price
-              <input id="evValInput" type="text" value="NVDA beats quarterly estimates as demand surges" />
-            </label>
-            <label>Simulate Transient Failures (0–3)
-              <input id="evFailInput" type="number" min="0" max="3" value="1" />
-            </label>
+            <label for="evTypeSel" id="lblEvType">Type</label>
+            <select id="evTypeSel">
+              <option value="news">news</option>
+              <option value="tick">tick</option>
+            </select>
+            <label for="evSymInput" id="lblEvSym">Symbol</label>
+            <input id="evSymInput" type="text" value="NVDA" />
+            <label for="evValInput" id="lblEvVal">Headline / Price</label>
+            <input id="evValInput" type="text" value="NVDA beats quarterly estimates as demand surges" />
+            <label for="evFailInput" id="lblEvFail">Simulate Transient Failures (0–3)</label>
+            <input id="evFailInput" type="number" min="0" max="3" value="1" />
             <button id="injectBtn" class="btn-primary">Ingest Event</button>
-            <div id="injectOut" class="mono" style="margin-top:8px;"></div>
+            <div id="injectOut" class="mono" style="margin-top:8px;min-height:16px;"></div>
           </div>
         </div>
       </div>
@@ -179,6 +197,8 @@
     let lang = 'en';
     let isDark = false;
     let activeNode = 0;
+    let lastHistory = [];
+    let lastSignals = [];
     const tpCanvas = document.getElementById('tpCanvas');
 
     const I18N = {
@@ -191,8 +211,17 @@
         chartTitle: 'Burst Throughput History (events/sec & DLQ)',
         dlqTitle: 'Dead-Letter Queue (DLQ) Inspector', replayBtn: 'Fix & Replay All DLQ',
         sigTitle: 'Latest Persisted Signals (SQLite WAL)',
-        burstCtrlTitle: 'Burst Stress Simulator', burstBtn: 'Run Concurrent Burst', resetBtn: 'Reset Store',
-        singleTitle: 'Inject Single Event (Test Retry / DLQ)', injectBtn: 'Ingest Event',
+        burstCtrlTitle: 'Burst Stress Simulator',
+        lblEvents: 'Events Count', lblWorkers: 'Asyncio Workers',
+        lblPoison: 'Poison Event Rate (0.0 – 0.5)', lblRate: 'Rate Limit (events/sec)',
+        burstBtn: 'Run Concurrent Burst', resetBtn: 'Reset Store',
+        singleTitle: 'Inject Single Event (Test Retry / DLQ)',
+        lblEvType: 'Type', lblEvSym: 'Symbol',
+        lblEvVal: 'Headline / Price', lblEvFail: 'Simulate Transient Failures (0–3)',
+        injectBtn: 'Ingest Event',
+        thEventId: 'Event ID', thError: 'Error', thAttempts: 'Attempts', thTime: 'Time',
+        thSymbol: 'Symbol', thType: 'Type', thScore: 'Score', thLatency: 'Latency', thSummary: 'Summary',
+        filterPlaceholder: 'Filter symbol...',
         tipEps: 'Events processed per second in latest burst.',
         tipSig: 'Valid events flushed in batches to SQLite WAL.',
         tipDlq: 'Poison/failed events isolated in Dead-Letter Queue.',
@@ -209,8 +238,17 @@
         chartTitle: '壓測吞吐量歷史紀錄（events/sec & 異常隔離數）',
         dlqTitle: '死信佇列 (DLQ) 異常事件檢視', replayBtn: '一鍵修復並重放 DLQ',
         sigTitle: '最新寫入訊號（SQLite WAL 批次持久層）',
-        burstCtrlTitle: '高併發流量壓測器', burstBtn: '發送併發流量壓測', resetBtn: '重置資料庫',
-        singleTitle: '單筆事件注入（實測重試 / DLQ）', injectBtn: '送出單筆事件',
+        burstCtrlTitle: '高併發流量壓測器',
+        lblEvents: '事件總筆數', lblWorkers: 'Asyncio Worker 數',
+        lblPoison: '毒丸異常比例 (0.0 – 0.5)', lblRate: '限流速率 (筆/秒)',
+        burstBtn: '發送併發流量壓測', resetBtn: '重置資料庫',
+        singleTitle: '單筆事件注入（實測重試 / DLQ）',
+        lblEvType: '事件類型', lblEvSym: '股票代號',
+        lblEvVal: '新聞標題 / 價格', lblEvFail: '模擬暫時性失敗次數 (0–3)',
+        injectBtn: '送出單筆事件',
+        thEventId: '事件 ID', thError: '錯誤原因', thAttempts: '嘗試次數', thTime: '時間',
+        thSymbol: '股票代號', thType: '類型', thScore: '分數', thLatency: '延遲', thSummary: '摘要',
+        filterPlaceholder: '篩選股票代號...',
         tipEps: '最近一次壓測每秒處理的事件筆數。',
         tipSig: '通過驗證並批次寫入 SQLite WAL 的有效訊號總數。',
         tipDlq: '格式錯誤或重試失敗後被隔離進 Dead-Letter Queue 的毒丸事件。',
@@ -222,7 +260,38 @@
 
     function css(v) { return getComputedStyle(document.body).getPropertyValue(v).trim(); }
 
-    function drawThroughputChart(history) {
+    async function fetchJson(url, opts) {
+      const r = await fetch(url, opts);
+      if (!r.ok) {
+        const txt = await r.text();
+        throw new Error(`${r.status}: ${txt.slice(0, 120)}`);
+      }
+      return r.json();
+    }
+
+    function drawTooltipBox(ctx, x, y, lines, canvasW, canvasH) {
+      ctx.save();
+      ctx.font = '10.5px ui-monospace, monospace';
+      const padX = 8, padY = 5, lineH = 14;
+      const maxW = Math.max(...lines.map(l => ctx.measureText(l).width));
+      const boxW = maxW + padX * 2;
+      const boxH = lines.length * lineH + padY * 2;
+      const bx = Math.min(Math.max(4, x + 10), canvasW - boxW - 4);
+      const by = Math.min(Math.max(4, y - boxH - 8), canvasH - boxH - 4);
+      ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+      ctx.strokeStyle = css('--border');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(bx, by, boxW, boxH, 6) : ctx.rect(bx, by, boxW, boxH);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = css('--text');
+      ctx.textAlign = 'left';
+      lines.forEach((l, i) => ctx.fillText(l, bx + padX, by + padY + (i + 1) * lineH - 3));
+      ctx.restore();
+    }
+
+    function drawThroughputChart(history, hoverIdx = -1) {
       const dpr = window.devicePixelRatio || 1;
       const w = 880, h = 220;
       tpCanvas.width = w * dpr; tpCanvas.height = h * dpr;
@@ -235,26 +304,79 @@
         return;
       }
       const maxEps = Math.max(...history.map(b => b.throughput_eps), 100);
-      const padL = 54, padB = 26, padT = 20, plotW = w - padL - 20, plotH = h - padT - padB;
+      const padL = 58, padR = 20, padB = 26, padT = 20;
+      const plotW = w - padL - padR, plotH = h - padT - padB;
+
+      // Y-axis gridlines & ticks
+      ctx.strokeStyle = css('--border');
+      ctx.fillStyle = css('--muted');
+      ctx.font = '10.5px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (g / 4) * plotH;
+        const val = Math.round(maxEps * (1 - g / 4));
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+        ctx.fillText(`${val}`, padL - 6, y + 3);
+      }
+
       const bw = Math.min(48, (plotW / history.length) * 0.65);
       history.forEach((b, i) => {
         const cx = padL + ((i + 0.5) / history.length) * plotW;
         const bh = Math.max(4, (b.throughput_eps / maxEps) * plotH);
+        const by = padT + plotH - bh;
+        ctx.save();
         ctx.fillStyle = b.dlq > 0 ? css('--primary') : css('--ok');
-        ctx.fillRect(cx - bw / 2, padT + plotH - bh, bw, bh);
+        if (hoverIdx === i) {
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = css('--text');
+          ctx.lineWidth = 1.5;
+        }
+        ctx.fillRect(cx - bw / 2, by, bw, bh);
+        if (hoverIdx === i) ctx.strokeRect(cx - bw / 2, by, bw, bh);
+        ctx.restore();
+
         ctx.fillStyle = css('--text'); ctx.font = '10.5px ui-monospace, monospace'; ctx.textAlign = 'center';
-        ctx.fillText(`${Math.round(b.throughput_eps)}/s`, cx, padT + plotH - bh - 6);
+        ctx.fillText(`${Math.round(b.throughput_eps)}/s`, cx, by - 6);
         ctx.fillStyle = css('--muted');
         ctx.fillText(`#${i + 1}`, cx, h - 8);
       });
+
+      if (hoverIdx >= 0 && hoverIdx < history.length) {
+        const b = history[hoverIdx];
+        const cx = padL + ((hoverIdx + 0.5) / history.length) * plotW;
+        const bh = Math.max(4, (b.throughput_eps / maxEps) * plotH);
+        const by = padT + plotH - bh;
+        const evCount = b.events !== undefined ? b.events : (b.succeeded + b.dlq);
+        drawTooltipBox(ctx, cx, by, [
+          `Burst #${hoverIdx + 1}`,
+          `Events: ${evCount}`,
+          `Succeeded: ${b.succeeded}`,
+          `DLQ: ${b.dlq}`,
+          `Speed: ${b.throughput_eps}/s`,
+        ], w, h);
+      }
+    }
+
+    function renderSignals() {
+      const q = (document.getElementById('sigFilterInput').value || '').trim().toUpperCase();
+      const rows = q ? lastSignals.filter(r => (r.symbol || '').toUpperCase().includes(q)) : lastSignals;
+      document.getElementById('sigBody').innerHTML = rows.length
+        ? rows.map(r => `<tr><td class="mono"><strong>${r.symbol}</strong></td><td><span class="badge">${r.event_type}</span></td><td class="mono ${r.signal_score >= 0 ? 'ok' : 'err'}">${r.signal_score}</td><td class="mono">${r.latency_ms} ms</td><td>${r.summary}</td></tr>`).join('')
+        : `<tr><td colspan="5" style="color:var(--muted);">${lang === 'zh' ? '尚無符合資料' : 'No matching signals'}</td></tr>`;
     }
 
     async function refreshAll() {
       const [m, s, d] = await Promise.all([
-        fetch('/metrics').then(r => r.json()),
-        fetch('/api/signals?limit=12').then(r => r.json()),
-        fetch('/api/dlq?limit=20').then(r => r.json()),
+        fetchJson('/metrics'),
+        fetchJson('/api/signals?limit=30'),
+        fetchJson('/api/dlq?limit=20'),
       ]);
+      lastHistory = m.burst_history || [];
+      lastSignals = s.signals || [];
+
       document.getElementById('kEps').textContent = m.last_throughput_eps ? `${m.last_throughput_eps}/s` : '—';
       document.getElementById('kSig').textContent = m.persisted.signals;
       document.getElementById('kDlq').textContent = m.persisted.dead_letters;
@@ -262,16 +384,30 @@
       document.getElementById('kRet').textContent = m.retried_total;
       document.getElementById('kBat').textContent = m.batches_flushed;
 
-      drawThroughputChart(m.burst_history);
+      drawThroughputChart(lastHistory);
 
       document.getElementById('dlqBody').innerHTML = d.dead_letters.length
         ? d.dead_letters.map(r => `<tr><td class="mono">${r.event_id}</td><td class="err">${r.error}</td><td class="mono">${r.attempts}</td><td class="mono">${r.created_at}</td></tr>`).join('')
         : `<tr><td colspan="4" style="color:var(--muted);">${lang === 'zh' ? '目前無異常事件' : 'DLQ is empty'}</td></tr>`;
 
-      document.getElementById('sigBody').innerHTML = s.signals.length
-        ? s.signals.map(r => `<tr><td class="mono"><strong>${r.symbol}</strong></td><td><span class="badge">${r.event_type}</span></td><td class="mono ${r.signal_score >= 0 ? 'ok' : 'err'}">${r.signal_score}</td><td class="mono">${r.latency_ms} ms</td><td>${r.summary}</td></tr>`).join('')
-        : `<tr><td colspan="5" style="color:var(--muted);">${lang === 'zh' ? '尚無資料' : 'No signals yet'}</td></tr>`;
+      renderSignals();
     }
+
+    tpCanvas.addEventListener('mousemove', (e) => {
+      if (!lastHistory.length) return;
+      const rect = tpCanvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * 880;
+      const padL = 58, plotW = 880 - padL - 20;
+      const idx = Math.floor(((x - padL) / plotW) * lastHistory.length);
+      const valid = idx >= 0 && idx < lastHistory.length ? idx : -1;
+      drawThroughputChart(lastHistory, valid);
+    });
+
+    tpCanvas.addEventListener('mouseleave', () => {
+      drawThroughputChart(lastHistory, -1);
+    });
+
+    document.getElementById('sigFilterInput').addEventListener('input', renderSignals);
 
     function renderGuide() {
       const isZh = lang === 'zh';
@@ -316,6 +452,7 @@
       Object.keys(d).forEach(k => { const el = document.getElementById(k); if (el) el.textContent = d[k]; });
       document.getElementById('subTxt').textContent = d.sub;
       document.getElementById('themeBtn').textContent = isDark ? d.themeDark : d.themeLight;
+      document.getElementById('sigFilterInput').placeholder = d.filterPlaceholder;
       document.querySelectorAll('[data-tip-key]').forEach(el => { const k = el.getAttribute('data-tip-key'); if (d[k]) el.setAttribute('data-tip', d[k]); });
       renderGuide();
     }
@@ -330,9 +467,10 @@
       const btn = document.getElementById('burstBtn');
       const st = document.getElementById('burstStatus');
       btn.disabled = true;
-      st.textContent = 'Running...';
+      st.style.color = css('--muted');
+      st.textContent = lang === 'zh' ? '⏳ 壓測執行中...' : '⏳ Running...';
       try {
-        const res = await fetch('/api/simulate-burst', {
+        const res = await fetchJson('/api/simulate-burst', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             n_events: parseInt(document.getElementById('nEventsInput').value, 10),
@@ -340,24 +478,65 @@
             poison_rate: parseFloat(document.getElementById('poisonInput').value),
             rate_limit_per_sec: parseFloat(document.getElementById('rateInput').value),
           })
-        }).then(r => r.json());
+        });
+        st.style.color = css('--ok');
         st.textContent = `✓ ${res.succeeded}/${res.submitted} OK | ${res.dlq} DLQ | ${res.throughput_eps}/s (${res.elapsed_ms} ms)`;
         await refreshAll();
-      } finally { btn.disabled = false; }
+      } catch (err) {
+        st.style.color = css('--err');
+        st.textContent = `✗ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById('replayBtn').addEventListener('click', async () => {
-      await fetch('/api/dlq/replay', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ fix_poison: true }) });
-      await refreshAll();
+      const btn = document.getElementById('replayBtn');
+      const st = document.getElementById('dlqStatus');
+      btn.disabled = true;
+      st.style.color = css('--muted');
+      st.textContent = lang === 'zh' ? '⏳ 重放中...' : '⏳ Replaying...';
+      try {
+        const res = await fetchJson('/api/dlq/replay', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ fix_poison: true })
+        });
+        st.style.color = css('--ok');
+        st.textContent = `✓ Replayed ${res.replayed} (OK: ${res.succeeded}, DLQ: ${res.dlq})`;
+        await refreshAll();
+      } catch (err) {
+        st.style.color = css('--err');
+        st.textContent = `✗ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById('resetBtn').addEventListener('click', async () => {
-      await fetch('/api/reset', { method: 'POST' });
-      document.getElementById('burstStatus').textContent = '';
-      await refreshAll();
+      const btn = document.getElementById('resetBtn');
+      const st = document.getElementById('burstStatus');
+      btn.disabled = true;
+      st.style.color = css('--muted');
+      st.textContent = lang === 'zh' ? '⏳ 重置中...' : '⏳ Resetting...';
+      try {
+        await fetchJson('/api/reset', { method: 'POST' });
+        st.style.color = css('--ok');
+        st.textContent = lang === 'zh' ? '✓ 已重置資料庫' : '✓ Store reset';
+        document.getElementById('dlqStatus').textContent = '';
+        document.getElementById('injectOut').textContent = '';
+        await refreshAll();
+      } catch (err) {
+        st.style.color = css('--err');
+        st.textContent = `✗ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById('injectBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('injectBtn');
+      const out = document.getElementById('injectOut');
       const t = document.getElementById('evTypeSel').value;
       const val = document.getElementById('evValInput').value;
       const ev = {
@@ -368,9 +547,24 @@
         simulate_transient_failures: parseInt(document.getElementById('evFailInput').value || '0', 10),
       };
       if (t === 'tick') ev.price = parseFloat(val); else ev.headline = val;
-      const res = await fetch('/api/ingest', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ events: [ev] }) }).then(r => r.json());
-      document.getElementById('injectOut').textContent = `OK: ${res.succeeded} | Retries: ${res.retries} | DLQ: ${res.dlq}`;
-      await refreshAll();
+      btn.disabled = true;
+      out.style.color = css('--muted');
+      out.textContent = lang === 'zh' ? '⏳ 送出中...' : '⏳ Ingesting...';
+      try {
+        const res = await fetchJson('/api/ingest', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ events: [ev] })
+        });
+        out.style.color = res.dlq > 0 ? css('--err') : css('--ok');
+        out.textContent = `OK: ${res.succeeded} | Retries: ${res.retries} | DLQ: ${res.dlq}`;
+        await refreshAll();
+      } catch (err) {
+        out.style.color = css('--err');
+        out.textContent = `✗ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     applyI18n();

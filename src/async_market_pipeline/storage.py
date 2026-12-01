@@ -17,7 +17,7 @@ class PipelineStore:
     def __init__(self, db_path: str | Path = ":memory:") -> None:
         self.db_path = str(db_path)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30.0)
         self._init_schema()
 
     def _init_schema(self) -> None:
@@ -37,6 +37,7 @@ class PipelineStore:
                     summary TEXT NOT NULL,
                     latency_ms REAL NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_signals_symbol ON signals(symbol);
                 CREATE TABLE IF NOT EXISTS dead_letters (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     event_id TEXT NOT NULL,
@@ -86,18 +87,31 @@ class PipelineStore:
             )
             self._conn.commit()
 
-    def list_signals(self, limit: int = 20) -> List[ProcessedSignal]:
-        """Return most recently inserted signals."""
+    def list_signals(self, limit: int = 20, symbol: Optional[str] = None) -> List[ProcessedSignal]:
+        """Return most recently inserted signals, optionally filtered by symbol."""
+        sym_filter = symbol.strip().upper() if symbol and symbol.strip() else None
         with self._lock:
-            cur = self._conn.execute(
-                """
-                SELECT event_id, event_type, symbol, timestamp, signal_score, summary, latency_ms
-                FROM signals
-                ORDER BY rowid DESC
-                LIMIT ?
-                """,
-                (limit,),
-            )
+            if sym_filter:
+                cur = self._conn.execute(
+                    """
+                    SELECT event_id, event_type, symbol, timestamp, signal_score, summary, latency_ms
+                    FROM signals
+                    WHERE UPPER(symbol) = ?
+                    ORDER BY rowid DESC
+                    LIMIT ?
+                    """,
+                    (sym_filter, limit),
+                )
+            else:
+                cur = self._conn.execute(
+                    """
+                    SELECT event_id, event_type, symbol, timestamp, signal_score, summary, latency_ms
+                    FROM signals
+                    ORDER BY rowid DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                )
             rows = cur.fetchall()
         return [
             ProcessedSignal(
