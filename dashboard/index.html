@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>async-market-pipeline — High-Concurrency Ingestion & DLQ Monitor</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --panel: #ffffff; --elevated: #f1f5f9;
+      --border: #e2e8f0; --text: #0f172a; --muted: #64748b;
+      --primary: #2563eb; --ok: #059669; --err: #dc2626; --warn: #d97706;
+      --accent: #0f172a; --accent-text: #ffffff;
+    }
+    body.dark {
+      --bg: #0b1120; --panel: #111827; --elevated: #1e293b;
+      --border: #334155; --text: #f1f5f9; --muted: #94a3b8;
+      --primary: #3b82f6; --ok: #10b981; --err: #ef4444; --warn: #f59e0b;
+      --accent: #3b82f6; --accent-text: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    .container { max-width: 1320px; margin: 0 auto; padding: 16px 20px 36px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 20px; }
+    .brand p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .header-controls { display: flex; gap: 8px; align-items: center; }
+    .seg-group { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
+    .seg-btn { border: none; background: transparent; color: var(--muted); padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .seg-btn.active { background: var(--accent); color: var(--accent-text); }
+    .tabbar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab-btn { border: 1px solid var(--border); background: var(--panel); color: var(--muted); padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .hidden { display: none !important; }
+    .kpi-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 960px) { .kpi-row { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 540px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .kpi .lbl { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+    .kpi .val { font-size: 17px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .grid { display: grid; grid-template-columns: 1fr 350px; gap: 16px; align-items: start; }
+    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    .card h2 { margin: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    canvas { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--elevated); }
+    label { display: block; font-size: 12px; font-weight: 600; margin-top: 9px; }
+    input, select { width: 100%; margin-top: 4px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; background: var(--elevated); color: var(--text); }
+    .btn-primary { width: 100%; background: var(--primary); color: #fff; border: none; border-radius: 7px; padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer; margin-top: 10px; }
+    .btn-outline { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-size: 11px; }
+    .mono { font-family: ui-monospace, monospace; font-size: 11.5px; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(37, 99, 235, 0.12); color: var(--primary); }
+    .tip-badge { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--border); font-size: 10px; font-weight: 700; color: var(--muted); background: var(--elevated); cursor: help; position: relative; }
+    .tip-badge:hover::after { content: attr(data-tip); position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); width: 220px; white-space: normal; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 11px; font-weight: 400; line-height: 1.4; box-shadow: 0 8px 20px rgba(0,0,0,0.16); z-index: 999; }
+    .interactive-flow { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 8px 2px 12px; }
+    .flow-node { flex: 1; min-width: 140px; border: 1.5px solid var(--border); background: var(--elevated); border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; color: var(--text); }
+    .flow-node.active { border-color: var(--primary); background: rgba(37, 99, 235, 0.1); }
+    .flow-arrow { font-size: 18px; font-weight: 700; color: var(--primary); }
+    .inspector-box { background: var(--elevated); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; padding: 12px 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>async-market-pipeline</h1>
+        <p id="subTxt">High-Concurrency Asyncio Market &amp; News Ingestion Pipeline (SQLite WAL + DLQ)</p>
+      </div>
+      <div class="header-controls">
+        <div class="seg-group">
+          <button id="langEnBtn" class="seg-btn active">EN</button>
+          <button id="langZhBtn" class="seg-btn">繁中</button>
+        </div>
+        <button id="themeBtn" class="btn-outline">Theme: Light</button>
+      </div>
+    </header>
+
+    <nav class="tabbar">
+      <button id="tabMonBtn" class="tab-btn active">Pipeline Monitor</button>
+      <button id="tabGuideBtn" class="tab-btn">Architecture &amp; Flowchart</button>
+    </nav>
+
+    <div id="monPage">
+      <div class="kpi-row">
+        <div class="kpi"><div class="lbl"><span id="lblEps">Throughput</span><span class="tip-badge" data-tip-key="tipEps" data-tip="Events processed per second in latest burst.">?</span></div><div class="val" id="kEps">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblSig">Persisted Signals</span><span class="tip-badge" data-tip-key="tipSig" data-tip="Valid events flushed in batches to SQLite WAL.">?</span></div><div class="val" id="kSig">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblDlq">DLQ Count</span><span class="tip-badge" data-tip-key="tipDlq" data-tip="Poison/failed events isolated in Dead-Letter Queue.">?</span></div><div class="val" id="kDlq">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblLat">P50 / P95 (ms)</span><span class="tip-badge" data-tip-key="tipLat" data-tip="Queue-to-batch processing latency percentiles.">?</span></div><div class="val" id="kLat">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblRet">Retries</span><span class="tip-badge" data-tip-key="tipRet" data-tip="Transient upstream errors recovered via exponential backoff.">?</span></div><div class="val" id="kRet">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblBat">Batches Flushed</span><span class="tip-badge" data-tip-key="tipBat" data-tip="Atomic SQLite WAL batch writes executed.">?</span></div><div class="val" id="kBat">0</div></div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2 id="chartTitle">Burst Throughput History (events/sec &amp; DLQ)</h2>
+              <span id="burstStatus" class="mono"></span>
+            </div>
+            <canvas id="tpCanvas" width="880" height="220"></canvas>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 id="dlqTitle">Dead-Letter Queue (DLQ) Inspector</h2>
+              <button id="replayBtn" class="btn-outline">Fix &amp; Replay All DLQ</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Event ID</th><th>Error</th><th>Attempts</th><th>Time</th></tr></thead>
+                <tbody id="dlqBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2 id="sigTitle">Latest Persisted Signals (SQLite WAL)</h2></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Symbol</th><th>Type</th><th>Score</th><th>Latency</th><th>Summary</th></tr></thead>
+                <tbody id="sigBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h2 id="burstCtrlTitle">Burst Stress Simulator</h2>
+            <label id="lblEvents">Events Count
+              <input id="nEventsInput" type="number" min="10" max="5000" value="300" />
+            </label>
+            <label id="lblWorkers">Asyncio Workers
+              <input id="workersInput" type="number" min="1" max="16" value="4" />
+            </label>
+            <label id="lblPoison">Poison Event Rate (0.0 – 0.5)
+              <input id="poisonInput" type="number" min="0" max="0.5" step="0.02" value="0.05" />
+            </label>
+            <label id="lblRate">Rate Limit (events/sec)
+              <input id="rateInput" type="number" min="50" max="50000" step="100" value="5000" />
+            </label>
+            <button id="burstBtn" class="btn-primary">Run Concurrent Burst</button>
+            <button id="resetBtn" class="btn-outline" style="width:100%;margin-top:8px;">Reset Store</button>
+          </div>
+
+          <div class="card">
+            <h2 id="singleTitle">Inject Single Event (Test Retry / DLQ)</h2>
+            <label>Type
+              <select id="evTypeSel">
+                <option value="news">news</option>
+                <option value="tick">tick</option>
+              </select>
+            </label>
+            <label>Symbol
+              <input id="evSymInput" type="text" value="NVDA" />
+            </label>
+            <label>Headline / Price
+              <input id="evValInput" type="text" value="NVDA beats quarterly estimates as demand surges" />
+            </label>
+            <label>Simulate Transient Failures (0–3)
+              <input id="evFailInput" type="number" min="0" max="3" value="1" />
+            </label>
+            <button id="injectBtn" class="btn-primary">Ingest Event</button>
+            <div id="injectOut" class="mono" style="margin-top:8px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="guidePage" class="hidden"></div>
+  </div>
+
+  <script>
+    let lang = 'en';
+    let isDark = false;
+    let activeNode = 0;
+    const tpCanvas = document.getElementById('tpCanvas');
+
+    const I18N = {
+      en: {
+        sub: 'High-Concurrency Asyncio Market & News Ingestion Pipeline (SQLite WAL + DLQ)',
+        tabMon: 'Pipeline Monitor', tabGuide: 'Architecture & Flowchart',
+        themeLight: 'Theme: Light', themeDark: 'Theme: Dark',
+        lblEps: 'Throughput', lblSig: 'Persisted Signals', lblDlq: 'DLQ Count',
+        lblLat: 'P50 / P95 (ms)', lblRet: 'Retries', lblBat: 'Batches Flushed',
+        chartTitle: 'Burst Throughput History (events/sec & DLQ)',
+        dlqTitle: 'Dead-Letter Queue (DLQ) Inspector', replayBtn: 'Fix & Replay All DLQ',
+        sigTitle: 'Latest Persisted Signals (SQLite WAL)',
+        burstCtrlTitle: 'Burst Stress Simulator', burstBtn: 'Run Concurrent Burst', resetBtn: 'Reset Store',
+        singleTitle: 'Inject Single Event (Test Retry / DLQ)', injectBtn: 'Ingest Event',
+        tipEps: 'Events processed per second in latest burst.',
+        tipSig: 'Valid events flushed in batches to SQLite WAL.',
+        tipDlq: 'Poison/failed events isolated in Dead-Letter Queue.',
+        tipLat: 'Queue-to-batch processing latency percentiles.',
+        tipRet: 'Transient upstream errors recovered via exponential backoff.',
+        tipBat: 'Atomic SQLite WAL batch writes executed.',
+      },
+      zh: {
+        sub: '高併發非同步行情與新聞資料管線（Asyncio Worker + 限流重試 + SQLite WAL + DLQ）',
+        tabMon: '管線即時監控', tabGuide: '系統架構與流程圖',
+        themeLight: '主題：淺色', themeDark: '主題：深色',
+        lblEps: '吞吐量 (筆/秒)', lblSig: '已寫入訊號數', lblDlq: '死信佇列 (DLQ)',
+        lblLat: 'P50 / P95 延遲', lblRet: '重試恢復次數', lblBat: '批次寫入次數',
+        chartTitle: '壓測吞吐量歷史紀錄（events/sec & 異常隔離數）',
+        dlqTitle: '死信佇列 (DLQ) 異常事件檢視', replayBtn: '一鍵修復並重放 DLQ',
+        sigTitle: '最新寫入訊號（SQLite WAL 批次持久層）',
+        burstCtrlTitle: '高併發流量壓測器', burstBtn: '發送併發流量壓測', resetBtn: '重置資料庫',
+        singleTitle: '單筆事件注入（實測重試 / DLQ）', injectBtn: '送出單筆事件',
+        tipEps: '最近一次壓測每秒處理的事件筆數。',
+        tipSig: '通過驗證並批次寫入 SQLite WAL 的有效訊號總數。',
+        tipDlq: '格式錯誤或重試失敗後被隔離進 Dead-Letter Queue 的毒丸事件。',
+        tipLat: '事件從進入佇列到完成處理的 P50 / P95 延遲（毫秒）。',
+        tipRet: '遇到暫時性上游錯誤後，透過指數退避重試成功救回的次數。',
+        tipBat: '累積滿批次或結束時觸發 SQLite 原子寫入的次數。',
+      }
+    };
+
+    function css(v) { return getComputedStyle(document.body).getPropertyValue(v).trim(); }
+
+    function drawThroughputChart(history) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = 880, h = 220;
+      tpCanvas.width = w * dpr; tpCanvas.height = h * dpr;
+      const ctx = tpCanvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (!history || !history.length) {
+        ctx.fillStyle = css('--muted'); ctx.font = '13px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(lang === 'zh' ? '尚未執行壓測，請點擊右側「發送併發流量壓測」' : 'No bursts yet — click Run Concurrent Burst on the right.', w / 2, h / 2);
+        return;
+      }
+      const maxEps = Math.max(...history.map(b => b.throughput_eps), 100);
+      const padL = 54, padB = 26, padT = 20, plotW = w - padL - 20, plotH = h - padT - padB;
+      const bw = Math.min(48, (plotW / history.length) * 0.65);
+      history.forEach((b, i) => {
+        const cx = padL + ((i + 0.5) / history.length) * plotW;
+        const bh = Math.max(4, (b.throughput_eps / maxEps) * plotH);
+        ctx.fillStyle = b.dlq > 0 ? css('--primary') : css('--ok');
+        ctx.fillRect(cx - bw / 2, padT + plotH - bh, bw, bh);
+        ctx.fillStyle = css('--text'); ctx.font = '10.5px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillText(`${Math.round(b.throughput_eps)}/s`, cx, padT + plotH - bh - 6);
+        ctx.fillStyle = css('--muted');
+        ctx.fillText(`#${i + 1}`, cx, h - 8);
+      });
+    }
+
+    async function refreshAll() {
+      const [m, s, d] = await Promise.all([
+        fetch('/metrics').then(r => r.json()),
+        fetch('/api/signals?limit=12').then(r => r.json()),
+        fetch('/api/dlq?limit=20').then(r => r.json()),
+      ]);
+      document.getElementById('kEps').textContent = m.last_throughput_eps ? `${m.last_throughput_eps}/s` : '—';
+      document.getElementById('kSig').textContent = m.persisted.signals;
+      document.getElementById('kDlq').textContent = m.persisted.dead_letters;
+      document.getElementById('kLat').textContent = `${m.p50_latency_ms} / ${m.p95_latency_ms}`;
+      document.getElementById('kRet').textContent = m.retried_total;
+      document.getElementById('kBat').textContent = m.batches_flushed;
+
+      drawThroughputChart(m.burst_history);
+
+      document.getElementById('dlqBody').innerHTML = d.dead_letters.length
+        ? d.dead_letters.map(r => `<tr><td class="mono">${r.event_id}</td><td class="err">${r.error}</td><td class="mono">${r.attempts}</td><td class="mono">${r.created_at}</td></tr>`).join('')
+        : `<tr><td colspan="4" style="color:var(--muted);">${lang === 'zh' ? '目前無異常事件' : 'DLQ is empty'}</td></tr>`;
+
+      document.getElementById('sigBody').innerHTML = s.signals.length
+        ? s.signals.map(r => `<tr><td class="mono"><strong>${r.symbol}</strong></td><td><span class="badge">${r.event_type}</span></td><td class="mono ${r.signal_score >= 0 ? 'ok' : 'err'}">${r.signal_score}</td><td class="mono">${r.latency_ms} ms</td><td>${r.summary}</td></tr>`).join('')
+        : `<tr><td colspan="5" style="color:var(--muted);">${lang === 'zh' ? '尚無資料' : 'No signals yet'}</td></tr>`;
+    }
+
+    function renderGuide() {
+      const isZh = lang === 'zh';
+      const nodes = isZh
+        ? [
+            { step: 'NODE 1', title: '併發流量湧入', desc: '模擬數百至數千筆Tick與新聞同時灌入 Bounded asyncio.Queue，防止記憶體爆掉（Backpressure）。' },
+            { step: 'NODE 2', title: 'Token Bucket 限流', desc: '多條 Asyncio Worker 共用 TokenBucketLimiter，平滑控制每秒處理速率。' },
+            { step: 'NODE 3', title: '指數退避重試', desc: '遇到暫時性上游錯誤自動重試；格式毀損的毒丸事件直接隔離進 Dead-Letter Queue。' },
+            { step: 'NODE 4', title: 'SQLite WAL 批次寫入', desc: '累積滿 Batch 才執行 executemany() 原子寫入，大幅降低磁碟 I/O 次數。' },
+            { step: 'NODE 5', title: 'DLQ 修復與重放', desc: '透過 /api/dlq/replay 修復異常事件並重新送回管線，確保零資料遺失。' },
+          ]
+        : [
+            { step: 'NODE 1', title: 'Bounded Queue', desc: 'Ingests bursts of ticks & news into a bounded asyncio.Queue for backpressure safety.' },
+            { step: 'NODE 2', title: 'Token-Bucket Limiter', desc: 'Concurrent asyncio workers coordinate throughput via an async TokenBucketLimiter.' },
+            { step: 'NODE 3', title: 'Backoff & DLQ', desc: 'Transient errors retry with exponential backoff; poison payloads route to DLQ.' },
+            { step: 'NODE 4', title: 'SQLite WAL Batching', desc: 'Flushes signals in batches via executemany() under WAL mode for high throughput.' },
+            { step: 'NODE 5', title: 'DLQ Replay & Metrics', desc: 'Repairs & replays failed events via /api/dlq/replay while tracking P50/P95 latency.' },
+          ];
+      const cur = nodes[activeNode];
+      document.getElementById('guidePage').innerHTML = `
+        <div class="card">
+          <div class="card-head"><h2>${isZh ? '互動式高併發管線架構圖（點擊節點查看細節）' : 'Interactive Pipeline Architecture (Click Any Node)'}</h2></div>
+          <div class="interactive-flow">
+            ${nodes.map((n, i) => `
+              <button type="button" class="flow-node ${i === activeNode ? 'active' : ''}" data-fn="${i}">
+                <div style="font-size:10.5px;font-weight:700;color:var(--primary);">${n.step}</div>
+                <div style="font-size:13px;font-weight:700;margin-top:3px;">${n.title}</div>
+              </button>${i < nodes.length - 1 ? '<span class="flow-arrow">→</span>' : ''}
+            `).join('')}
+          </div>
+          <div class="inspector-box">
+            <div style="font-weight:700;margin-bottom:4px;">${cur.step} · ${cur.title}</div>
+            <div style="font-size:13px;color:var(--muted);">${cur.desc}</div>
+          </div>
+        </div>
+      `;
+      document.querySelectorAll('.flow-node').forEach(b => b.addEventListener('click', () => { activeNode = parseInt(b.dataset.fn, 10); renderGuide(); }));
+    }
+
+    function applyI18n() {
+      const d = I18N[lang];
+      Object.keys(d).forEach(k => { const el = document.getElementById(k); if (el) el.textContent = d[k]; });
+      document.getElementById('subTxt').textContent = d.sub;
+      document.getElementById('themeBtn').textContent = isDark ? d.themeDark : d.themeLight;
+      document.querySelectorAll('[data-tip-key]').forEach(el => { const k = el.getAttribute('data-tip-key'); if (d[k]) el.setAttribute('data-tip', d[k]); });
+      renderGuide();
+    }
+
+    document.getElementById('langEnBtn').addEventListener('click', () => { lang = 'en'; langEnBtn.classList.add('active'); langZhBtn.classList.remove('active'); applyI18n(); refreshAll(); });
+    document.getElementById('langZhBtn').addEventListener('click', () => { lang = 'zh'; langZhBtn.classList.add('active'); langEnBtn.classList.remove('active'); applyI18n(); refreshAll(); });
+    document.getElementById('themeBtn').addEventListener('click', () => { isDark = !isDark; document.body.classList.toggle('dark', isDark); applyI18n(); refreshAll(); });
+    document.getElementById('tabMonBtn').addEventListener('click', () => { tabMonBtn.classList.add('active'); tabGuideBtn.classList.remove('active'); monPage.classList.remove('hidden'); guidePage.classList.add('hidden'); });
+    document.getElementById('tabGuideBtn').addEventListener('click', () => { tabGuideBtn.classList.add('active'); tabMonBtn.classList.remove('active'); guidePage.classList.remove('hidden'); monPage.classList.add('hidden'); });
+
+    document.getElementById('burstBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('burstBtn');
+      const st = document.getElementById('burstStatus');
+      btn.disabled = true;
+      st.textContent = 'Running...';
+      try {
+        const res = await fetch('/api/simulate-burst', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            n_events: parseInt(document.getElementById('nEventsInput').value, 10),
+            num_workers: parseInt(document.getElementById('workersInput').value, 10),
+            poison_rate: parseFloat(document.getElementById('poisonInput').value),
+            rate_limit_per_sec: parseFloat(document.getElementById('rateInput').value),
+          })
+        }).then(r => r.json());
+        st.textContent = `✓ ${res.succeeded}/${res.submitted} OK | ${res.dlq} DLQ | ${res.throughput_eps}/s (${res.elapsed_ms} ms)`;
+        await refreshAll();
+      } finally { btn.disabled = false; }
+    });
+
+    document.getElementById('replayBtn').addEventListener('click', async () => {
+      await fetch('/api/dlq/replay', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ fix_poison: true }) });
+      await refreshAll();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', async () => {
+      await fetch('/api/reset', { method: 'POST' });
+      document.getElementById('burstStatus').textContent = '';
+      await refreshAll();
+    });
+
+    document.getElementById('injectBtn').addEventListener('click', async () => {
+      const t = document.getElementById('evTypeSel').value;
+      const val = document.getElementById('evValInput').value;
+      const ev = {
+        event_id: `manual-${Date.now()}`,
+        event_type: t,
+        symbol: document.getElementById('evSymInput').value || 'NVDA',
+        timestamp: new Date().toISOString(),
+        simulate_transient_failures: parseInt(document.getElementById('evFailInput').value || '0', 10),
+      };
+      if (t === 'tick') ev.price = parseFloat(val); else ev.headline = val;
+      const res = await fetch('/api/ingest', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ events: [ev] }) }).then(r => r.json());
+      document.getElementById('injectOut').textContent = `OK: ${res.succeeded} | Retries: ${res.retries} | DLQ: ${res.dlq}`;
+      await refreshAll();
+    });
+
+    applyI18n();
+    refreshAll();
+  </script>
+</body>
+</html>
