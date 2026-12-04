@@ -100,3 +100,7 @@ def test_api_symbol_filter_empty_dlq_and_validation_errors():
         == 422
     )
     assert client.post("/api/simulate-burst", json={"n_events": 5, "poison_rate": 0.9}).status_code == 422
+
+    bench = client.post("/api/benchmark-workers", json={"n_events": 120})
+    assert bench.status_code == 200
+    assert [r["workers"] for r in bench.json()["results"]] == [1, 4, 8]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import random
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Deque, Dict, List, Optional
 
@@ -63,6 +63,7 @@ class PipelineStats:
     succeeded_total: int = 0
     retried_total: int = 0
     dlq_total: int = 0
+    deduplicated_total: int = 0
     batches_flushed: int = 0
     last_throughput_eps: float = 0.0
     latencies_ms: Deque[float] = field(default_factory=lambda: deque(maxlen=500))
@@ -77,6 +78,7 @@ class PipelineStats:
             "succeeded_total": self.succeeded_total,
             "retried_total": self.retried_total,
             "dlq_total": self.dlq_total,
+            "deduplicated_total": self.deduplicated_total,
             "batches_flushed": self.batches_flushed,
             "last_throughput_eps": round(self.last_throughput_eps, 1),
             "p50_latency_ms": round(p50, 3),
@@ -109,6 +111,7 @@ class AsyncIngestionPipeline:
         self.limiter = TokenBucketLimiter(rate_limit_per_sec)
         self.stats = PipelineStats()
         self._transient_tracker: Dict[str, int] = {}
+        self._seen_ids: "OrderedDict[str, None]" = OrderedDict()
         self._active_queue: Optional[asyncio.Queue] = None
 
     @property
@@ -120,6 +123,7 @@ class AsyncIngestionPipeline:
         """Reset runtime telemetry and transient retry tracking."""
         self.stats = PipelineStats()
         self._transient_tracker.clear()
+        self._seen_ids.clear()
 
     def _transform(self, ev: IngestEvent, enqueued_at: float) -> ProcessedSignal:
         # Validate domain invariants (poison events fail deterministically)
@@ -157,6 +161,7 @@ class AsyncIngestionPipeline:
         events: List[IngestEvent],
         num_workers: Optional[int] = None,
         rate_limit_per_sec: Optional[float] = None,
+        dedup: bool = True,
     ) -> Dict:
         """Process a burst of events concurrently through bounded queue, workers, and batch flusher."""
         workers_n = max(1, num_workers or self.num_workers)
@@ -172,6 +177,7 @@ class AsyncIngestionPipeline:
         burst_ok = 0
         burst_dlq = 0
         burst_retries = 0
+        burst_dedup = 0
 
         async def flush_pending(force: bool = False) -> None:
             nonlocal pending_batch
@@ -223,6 +229,14 @@ class AsyncIngestionPipeline:
         try:
             for ev in events:
                 self.stats.ingested_total += 1
+                if dedup and ev.event_id in self._seen_ids:
+                    self.stats.deduplicated_total += 1
+                    burst_dedup += 1
+                    continue
+                if dedup:
+                    self._seen_ids[ev.event_id] = None
+                    if len(self._seen_ids) > 10000:
+                        self._seen_ids.popitem(last=False)
                 await queue.put((ev, time.perf_counter()))
 
             for _ in range(workers_n):
@@ -242,6 +256,7 @@ class AsyncIngestionPipeline:
             "succeeded": burst_ok,
             "dlq": burst_dlq,
             "retries": burst_retries,
+            "deduplicated": burst_dedup,
             "throughput_eps": round(eps, 1),
             "elapsed_ms": round(elapsed_s * 1000.0, 2),
         })
@@ -251,6 +266,7 @@ class AsyncIngestionPipeline:
             "succeeded": burst_ok,
             "dlq": burst_dlq,
             "retries": burst_retries,
+            "deduplicated": burst_dedup,
             "elapsed_ms": round(elapsed_s * 1000.0, 2),
             "throughput_eps": round(eps, 1),
         }
@@ -263,6 +279,7 @@ class AsyncIngestionPipeline:
 
         repaired: List[IngestEvent] = []
         for item in raw_items:
+            self._seen_ids.pop(item.get("event_id", ""), None)
             if fix_poison:
                 if item.get("event_type") == "tick" and (item.get("price") is None or item.get("price", 0) <= 0):
                     item["price"] = 100.0
@@ -316,3 +333,23 @@ def build_synthetic_burst(n_events: int = 200, poison_rate: float = 0.05, seed: 
                 )
             )
     return events
+
+
+async def benchmark_workers(n_events: int = 300, worker_counts: tuple = (1, 4, 8)) -> List[Dict]:
+    """Benchmark ingestion throughput across 1 vs 4 vs 8 asyncio workers in isolation."""
+    results: List[Dict] = []
+    base_events = build_synthetic_burst(n_events=n_events, poison_rate=0.0, seed=99)
+    for w in worker_counts:
+        tmp_store = PipelineStore(db_path=":memory:")
+        tmp_pipe = AsyncIngestionPipeline(store=tmp_store, num_workers=w, batch_size=25, rate_limit_per_sec=50000.0)
+        # Fresh event_ids per run
+        evs = [ev.model_copy(update={"event_id": f"bench-{w}-{i}"}) for i, ev in enumerate(base_events)]
+        res = await tmp_pipe.process_events(evs, num_workers=w, dedup=False)
+        results.append({
+            "workers": w,
+            "events": n_events,
+            "elapsed_ms": res["elapsed_ms"],
+            "throughput_eps": res["throughput_eps"],
+        })
+        tmp_store.close()
+    return results

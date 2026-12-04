@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .models import IngestEvent
-from .pipeline import AsyncIngestionPipeline, build_synthetic_burst
+from .pipeline import AsyncIngestionPipeline, benchmark_workers, build_synthetic_burst
 from .storage import PipelineStore
 
 
@@ -19,14 +19,20 @@ class BurstRequest(BaseModel):
     num_workers: int = Field(default=4, ge=1, le=16)
     poison_rate: float = Field(default=0.05, ge=0.0, le=0.5)
     rate_limit_per_sec: float = Field(default=5000.0, ge=50.0, le=50000.0)
+    dedup: bool = True
 
 
 class IngestBatchRequest(BaseModel):
     events: List[IngestEvent] = Field(..., min_length=1, max_length=1000)
+    dedup: bool = True
 
 
 class ReplayRequest(BaseModel):
     fix_poison: bool = True
+
+
+class BenchmarkRequest(BaseModel):
+    n_events: int = Field(default=300, ge=50, le=2000)
 
 
 def create_app(db_path: str = ":memory:") -> FastAPI:
@@ -56,7 +62,7 @@ def create_app(db_path: str = ":memory:") -> FastAPI:
 
     @app.post("/api/ingest")
     async def ingest_batch(req: IngestBatchRequest) -> dict:
-        return await pipeline.process_events(req.events)
+        return await pipeline.process_events(req.events, dedup=req.dedup)
 
     @app.post("/api/simulate-burst")
     async def simulate_burst(req: BurstRequest) -> dict:
@@ -65,7 +71,12 @@ def create_app(db_path: str = ":memory:") -> FastAPI:
             events,
             num_workers=req.num_workers,
             rate_limit_per_sec=req.rate_limit_per_sec,
+            dedup=req.dedup,
         )
+
+    @app.post("/api/benchmark-workers")
+    async def run_worker_benchmark(req: BenchmarkRequest) -> dict:
+        return {"results": await benchmark_workers(n_events=req.n_events)}
 
     @app.get("/api/signals")
     def get_signals(

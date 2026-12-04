@@ -68,6 +68,25 @@ def test_token_bucket_rate_limiter_enforces_pacing():
     assert elapsed >= 0.02
 
 
+def test_idempotency_deduplication_skips_duplicates():
+    store = PipelineStore(db_path=":memory:")
+    pipeline = AsyncIngestionPipeline(store=store, num_workers=2, batch_size=10)
+
+    ev = IngestEvent(
+        event_id="dup-1",
+        event_type="tick",
+        symbol="NVDA",
+        timestamp="2026-12-01T10:00:00Z",
+        price=125.0,
+    )
+    res1 = asyncio.run(pipeline.process_events([ev, ev], dedup=True))
+    assert res1["succeeded"] == 1
+    assert res1["deduplicated"] == 1
+    assert pipeline.stats.deduplicated_total == 1
+    assert store.counts()["signals"] == 1
+    store.close()
+
+
 def test_transient_tracker_cleaned_up_and_empty_dlq_replay():
     store = PipelineStore(db_path=":memory:")
     pipeline = AsyncIngestionPipeline(store=store, num_workers=2, batch_size=5, max_retries=1, retry_base_delay_s=0.001)

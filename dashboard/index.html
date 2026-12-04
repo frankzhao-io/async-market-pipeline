@@ -112,6 +112,17 @@
 
           <div class="card">
             <div class="card-head">
+              <h2 id="benchTitle">Worker Scaling Benchmark (1 vs 4 vs 8 Workers)</h2>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="dedupBadge" class="mono">Dedup: 0</span>
+                <button id="benchBtn" class="btn-outline">Run 1/4/8 Worker Benchmark</button>
+              </div>
+            </div>
+            <div id="benchOut" class="mono" style="color:var(--muted);"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
               <h2 id="dlqTitle">Dead-Letter Queue (DLQ) Inspector</h2>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span id="dlqStatus" class="mono"></span>
@@ -383,6 +394,7 @@
       document.getElementById('kLat').textContent = `${m.p50_latency_ms} / ${m.p95_latency_ms}`;
       document.getElementById('kRet').textContent = m.retried_total;
       document.getElementById('kBat').textContent = m.batches_flushed;
+      document.getElementById('dedupBadge').textContent = `Dedup: ${m.deduplicated_total || 0}`;
 
       drawThroughputChart(lastHistory);
 
@@ -462,6 +474,24 @@
     document.getElementById('themeBtn').addEventListener('click', () => { isDark = !isDark; document.body.classList.toggle('dark', isDark); applyI18n(); refreshAll(); });
     document.getElementById('tabMonBtn').addEventListener('click', () => { tabMonBtn.classList.add('active'); tabGuideBtn.classList.remove('active'); monPage.classList.remove('hidden'); guidePage.classList.add('hidden'); });
     document.getElementById('tabGuideBtn').addEventListener('click', () => { tabGuideBtn.classList.add('active'); tabMonBtn.classList.remove('active'); guidePage.classList.remove('hidden'); monPage.classList.add('hidden'); });
+
+    document.getElementById('benchBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('benchBtn');
+      const out = document.getElementById('benchOut');
+      btn.disabled = true;
+      out.textContent = 'Benchmarking 1 vs 4 vs 8 workers...';
+      try {
+        const res = await fetchJson('/api/benchmark-workers', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ n_events: 300 })
+        });
+        out.innerHTML = res.results.map(r => `<span class="badge">${r.workers}w: ${r.throughput_eps}/s (${r.elapsed_ms} ms)</span>`).join(' &nbsp; ');
+      } catch (err) {
+        out.textContent = `✗ ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     document.getElementById('burstBtn').addEventListener('click', async () => {
       const btn = document.getElementById('burstBtn');
