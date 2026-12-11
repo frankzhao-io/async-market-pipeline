@@ -134,3 +134,23 @@ def test_batch_boundary_remainder_flush_and_symbol_filter():
     assert len(nvda_signals) > 0
     assert all(s.symbol == "NVDA" for s in nvda_signals)
     store.close()
+
+
+def test_p99_latency_spike_detector_and_peak_queue():
+    store = PipelineStore(db_path=":memory:")
+    pipeline = AsyncIngestionPipeline(
+        store=store,
+        num_workers=2,
+        batch_size=10,
+        rate_limit_per_sec=200.0,
+        spike_threshold_ms=0.1,
+    )
+    events = build_synthetic_burst(n_events=30, poison_rate=0.0, seed=7)
+    res = asyncio.run(pipeline.process_events(events))
+    assert res["succeeded"] == 30
+    snap = pipeline.stats.snapshot(store=store, queue_depth=pipeline.current_queue_depth, workers=pipeline.num_workers)
+    assert snap["p99_latency_ms"] >= snap["p95_latency_ms"]
+    assert snap["latency_spikes_total"] > 0
+    assert snap["spike_rate_pct"] > 0.0
+    assert snap["peak_queue_depth"] >= 1
+    store.close()

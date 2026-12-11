@@ -114,6 +114,7 @@
             <div class="card-head">
               <h2 id="benchTitle">Worker Scaling Benchmark (1 vs 4 vs 8 Workers)</h2>
               <div style="display:flex;align-items:center;gap:8px;">
+                <span id="spikeBadge" class="mono">Spikes: 0 · PeakQ: 0</span>
                 <span id="dedupBadge" class="mono">Dedup: 0</span>
                 <button id="benchBtn" class="btn-outline">Run 1/4/8 Worker Benchmark</button>
               </div>
@@ -391,10 +392,13 @@
       document.getElementById('kEps').textContent = m.last_throughput_eps ? `${m.last_throughput_eps}/s` : '—';
       document.getElementById('kSig').textContent = m.persisted.signals;
       document.getElementById('kDlq').textContent = m.persisted.dead_letters;
-      document.getElementById('kLat').textContent = `${m.p50_latency_ms} / ${m.p95_latency_ms}`;
+      document.getElementById('kLat').textContent = `${m.p50_latency_ms} / ${m.p95_latency_ms} (P99: ${m.p99_latency_ms ?? 0})`;
       document.getElementById('kRet').textContent = m.retried_total;
       document.getElementById('kBat').textContent = m.batches_flushed;
       document.getElementById('dedupBadge').textContent = `Dedup: ${m.deduplicated_total || 0}`;
+      const spikeEl = document.getElementById('spikeBadge');
+      spikeEl.textContent = `Spikes: ${m.latency_spikes_total || 0} (${m.spike_rate_pct || 0}%) · PeakQ: ${m.peak_queue_depth || 0}`;
+      spikeEl.className = 'mono ' + ((m.latency_spikes_total || 0) > 0 ? 'err' : 'ok');
 
       drawThroughputChart(lastHistory);
 

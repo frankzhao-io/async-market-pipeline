@@ -37,7 +37,7 @@ class BenchmarkRequest(BaseModel):
 
 def create_app(db_path: str = ":memory:") -> FastAPI:
     """Create and configure the Async Market Pipeline FastAPI application."""
-    app = FastAPI(title="async-market-pipeline", version="0.1.0")
+    app = FastAPI(title="async-market-pipeline", version="0.3.0")
     store = PipelineStore(db_path=db_path)
     pipeline = AsyncIngestionPipeline(store=store, num_workers=4, batch_size=25)
     dashboard_path = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"

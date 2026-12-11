@@ -66,6 +66,9 @@ class PipelineStats:
     deduplicated_total: int = 0
     batches_flushed: int = 0
     last_throughput_eps: float = 0.0
+    spike_threshold_ms: float = 25.0
+    latency_spikes_total: int = 0
+    peak_queue_depth: int = 0
     latencies_ms: Deque[float] = field(default_factory=lambda: deque(maxlen=500))
     burst_history: Deque[Dict[str, float]] = field(default_factory=lambda: deque(maxlen=30))
 
@@ -73,6 +76,8 @@ class PipelineStats:
         lats = sorted(self.latencies_ms)
         p50 = lats[int(0.50 * (len(lats) - 1))] if lats else 0.0
         p95 = lats[int(0.95 * (len(lats) - 1))] if lats else 0.0
+        p99 = lats[int(0.99 * (len(lats) - 1))] if lats else 0.0
+        spike_rate = (self.latency_spikes_total / self.succeeded_total) * 100.0 if self.succeeded_total > 0 else 0.0
         return {
             "ingested_total": self.ingested_total,
             "succeeded_total": self.succeeded_total,
@@ -83,6 +88,11 @@ class PipelineStats:
             "last_throughput_eps": round(self.last_throughput_eps, 1),
             "p50_latency_ms": round(p50, 3),
             "p95_latency_ms": round(p95, 3),
+            "p99_latency_ms": round(p99, 3),
+            "spike_threshold_ms": self.spike_threshold_ms,
+            "latency_spikes_total": self.latency_spikes_total,
+            "spike_rate_pct": round(spike_rate, 2),
+            "peak_queue_depth": self.peak_queue_depth,
             "queue_depth": queue_depth,
             "workers": workers,
             "persisted": store.counts(),
@@ -101,6 +111,7 @@ class AsyncIngestionPipeline:
         max_retries: int = 2,
         rate_limit_per_sec: float = 5000.0,
         retry_base_delay_s: float = 0.005,
+        spike_threshold_ms: float = 25.0,
     ) -> None:
         self.store = store
         self.num_workers = max(1, num_workers)
@@ -109,7 +120,7 @@ class AsyncIngestionPipeline:
         self.rate_limit_per_sec = rate_limit_per_sec
         self.retry_base_delay_s = retry_base_delay_s
         self.limiter = TokenBucketLimiter(rate_limit_per_sec)
-        self.stats = PipelineStats()
+        self.stats = PipelineStats(spike_threshold_ms=max(0.1, float(spike_threshold_ms)))
         self._transient_tracker: Dict[str, int] = {}
         self._seen_ids: "OrderedDict[str, None]" = OrderedDict()
         self._active_queue: Optional[asyncio.Queue] = None
@@ -209,6 +220,8 @@ class AsyncIngestionPipeline:
                             await flush_pending(force=False)
                         self.stats.succeeded_total += 1
                         self.stats.latencies_ms.append(sig.latency_ms)
+                        if sig.latency_ms > self.stats.spike_threshold_ms:
+                            self.stats.latency_spikes_total += 1
                         burst_ok += 1
                         break
                     except Exception as exc:
@@ -238,6 +251,7 @@ class AsyncIngestionPipeline:
                     if len(self._seen_ids) > 10000:
                         self._seen_ids.popitem(last=False)
                 await queue.put((ev, time.perf_counter()))
+                self.stats.peak_queue_depth = max(self.stats.peak_queue_depth, queue.qsize())
 
             for _ in range(workers_n):
                 await queue.put(None)
